@@ -26,8 +26,11 @@ export default async (req, context) => {
     const init = { method: M, headers: { 'x-api-key': KEY, accept: req.headers.get('accept') || '*/*' } };
     if (M === 'POST') { init.body = Buffer.from(await req.arrayBuffer()); const ct = req.headers.get('content-type'); if (ct) init.headers['content-type'] = ct; }
     const r = await fetch(SIGN_HOST + path + u.search, init);
-    const h = { 'cache-control': 'no-store' }, ct = r.headers.get('content-type'); if (ct) h['content-type'] = ct;
-    return new Response(Buffer.from(await r.arrayBuffer()), { status: r.status, headers: h });
+    // the sign service hands back the TikTok session cookies in set-cookie headers (the connector needs them): pass every header through except the hop-by-hop / re-encoded ones
+    const out = new Headers(); out.set('cache-control', 'no-store');
+    for (const [k, v] of r.headers) { if (/^(content-encoding|content-length|transfer-encoding|connection|keep-alive|set-cookie|cache-control)$/i.test(k)) continue; out.set(k, v); }
+    const sc = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : []; for (const c of sc) out.append('set-cookie', c);
+    return new Response(Buffer.from(await r.arrayBuffer()), { status: r.status, headers: out });
   } catch (e) {
     console.error('sign relay error', e && e.message || e);
     return J(502, { ok: false, error: 'relay error' });
